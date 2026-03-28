@@ -1,5 +1,8 @@
 import json
 
+from dotenv import load_dotenv
+load_dotenv()
+
 from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
