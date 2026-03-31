@@ -207,40 +207,44 @@ export default function Sidebar({
     }, 100);
   }
 
-  if (
-    pendingDiff &&
-    messages.length > 0 &&
-    messages[messages.length - 1]?.role === "assistant" &&
-    !messages[messages.length - 1]?.diff
-  ) {
-    const toolLabel = pendingTool.replace(/_/g, " ");
-    setMessages((prev) => {
-      const next = [...prev];
-      next[next.length - 1] = {
-        role: "assistant",
-        content:
-          pendingDiff.type === "update_cells"
-            ? `I'll ${toolLabel}. This will update ${changeCount} cell${changeCount !== 1 ? "s" : ""}.`
-            : `I'll create a new "${pendingDiff.name}" sheet with ${changeCount} row${changeCount !== 1 ? "s" : ""}.`,
-        diff: pendingDiff,
-        tool: pendingTool,
-      };
-      return next;
-    });
-  }
+  useEffect(() => {
+    if (
+      pendingDiff &&
+      messages.length > 0 &&
+      messages[messages.length - 1]?.role === "assistant" &&
+      !messages[messages.length - 1]?.diff
+    ) {
+      const toolLabel = pendingTool.replace(/_/g, " ");
+      setMessages((prev) => {
+        const next = [...prev];
+        next[next.length - 1] = {
+          role: "assistant",
+          content:
+            pendingDiff.type === "update_cells"
+              ? `I'll ${toolLabel}. This will update ${changeCount} cell${changeCount !== 1 ? "s" : ""}.`
+              : `I'll create a new "${pendingDiff.name}" sheet with ${changeCount} row${changeCount !== 1 ? "s" : ""}.`,
+          diff: pendingDiff,
+          tool: pendingTool,
+        };
+        return next;
+      });
+    }
+  }, [pendingDiff, pendingTool, changeCount]);
 
-  if (
-    !isUploading &&
-    messages.length > 0 &&
-    messages[messages.length - 1]?.role === "assistant" &&
-    messages[messages.length - 1]?.content === "Loading file..."
-  ) {
-    setMessages((prev) => {
-      const next = [...prev];
-      next[next.length - 1] = { role: "assistant", content: "File loaded into the spreadsheet." };
-      return next;
-    });
-  }
+  useEffect(() => {
+    if (
+      !isUploading &&
+      messages.length > 0 &&
+      messages[messages.length - 1]?.role === "assistant" &&
+      messages[messages.length - 1]?.content === "Loading file..."
+    ) {
+      setMessages((prev) => {
+        const next = [...prev];
+        next[next.length - 1] = { role: "assistant", content: "File loaded into the spreadsheet." };
+        return next;
+      });
+    }
+  }, [isUploading]);
 
   // Build dropdown options: Auto + healthy providers
   const dropdownOptions = [
