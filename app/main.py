@@ -1,4 +1,5 @@
 import json
+from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -9,7 +10,7 @@ from starlette.responses import JSONResponse
 
 from app import ratelimit, sessions
 from app.agent.context import build_context
-from app.agent.providers import get_provider
+from app.agent.providers import get_health, get_provider, ping_all_providers
 from app.agent.service import resolve_tool
 from app.agent.stream import run_agent_streaming
 from app.ingest import data as ingest_data
@@ -42,7 +43,25 @@ from app.tools import adjusting as _adj_reg  # noqa: F401
 from app.tools import tickmarks as _tm_reg  # noqa: F401
 from app.tools.registry import execute
 
-app = FastAPI(title="Xelsius", version="0.1.0")
+import logging
+
+logging.basicConfig(level=logging.INFO)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Ping all LLM providers on startup so the frontend knows which are live."""
+    results = ping_all_providers()
+    healthy = [p for p, ok in results.items() if ok]
+    failed = [p for p, ok in results.items() if not ok]
+    if healthy:
+        logging.info("LLM providers ready: %s", ", ".join(healthy))
+    if failed:
+        logging.warning("LLM providers unavailable: %s", ", ".join(failed))
+    yield
+
+
+app = FastAPI(title="Xelsius", version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -68,14 +87,16 @@ def create_session() -> dict:
 
 @app.get("/providers")
 def list_providers() -> dict:
-    """List available LLM providers and which keys are configured."""
+    """List available LLM providers, config status, and startup health."""
     import os
+
+    health = get_health()
     return {
         "default": get_provider(),
         "available": [
-            {"id": "gemini", "name": "Gemini Flash", "free": True, "configured": bool(os.environ.get("GEMINI_API_KEY"))},
-            {"id": "groq", "name": "Groq Llama", "free": True, "configured": bool(os.environ.get("GROQ_API_KEY"))},
-            {"id": "anthropic", "name": "Claude Haiku", "free": False, "configured": bool(os.environ.get("ANTHROPIC_API_KEY"))},
+            {"id": "gemini", "name": "Gemini Flash", "free": True, "configured": bool(os.environ.get("GEMINI_API_KEY")), "healthy": health.get("gemini", False)},
+            {"id": "groq", "name": "Groq Llama", "free": True, "configured": bool(os.environ.get("GROQ_API_KEY")), "healthy": health.get("groq", False)},
+            {"id": "anthropic", "name": "Claude Haiku", "free": False, "configured": bool(os.environ.get("ANTHROPIC_API_KEY")), "healthy": health.get("anthropic", False)},
         ],
     }
 

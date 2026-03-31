@@ -1,6 +1,6 @@
 import os
 
-from app.agent.providers import get_provider, resolve_via_anthropic, resolve_via_gemini, resolve_via_groq
+from app.agent.providers import get_health, get_provider, resolve_via_anthropic, resolve_via_gemini, resolve_via_groq
 from app.models import ToolCall, ToolName
 
 _TOOLS = [
@@ -245,9 +245,10 @@ def resolve_tool(
     chosen = provider or get_provider()
     order = [chosen] + [p for p in _FALLBACK_ORDER if p != chosen]
 
-    # Only try providers that have keys configured
+    # Only try providers that have keys configured and passed startup health check
     key_env = {"gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
-    available = [p for p in order if os.environ.get(key_env.get(p, ""))]
+    health = get_health()
+    available = [p for p in order if os.environ.get(key_env.get(p, "")) and health.get(p, True)]
 
     if not available:
         raise RuntimeError("No LLM provider configured. Set GROQ_API_KEY, GEMINI_API_KEY, or ANTHROPIC_API_KEY.")

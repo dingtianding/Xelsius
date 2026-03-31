@@ -2,14 +2,100 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any
 
 from app.models import ToolCall, ToolName
 
+log = logging.getLogger(__name__)
+
+# Provider health state — populated at startup by ping_all_providers()
+_provider_health: dict[str, bool] = {}
+
 
 def get_provider() -> str:
     return os.environ.get("XELSIUS_LLM_PROVIDER", "gemini")
+
+
+def get_health() -> dict[str, bool]:
+    """Return a copy of the current provider health state."""
+    return dict(_provider_health)
+
+
+def _ping_anthropic() -> bool:
+    import anthropic
+
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        return False
+    try:
+        client = anthropic.Anthropic(api_key=key)
+        client.messages.create(
+            model=os.environ.get("XELSIUS_MODEL", "claude-haiku-4-5"),
+            max_tokens=1,
+            messages=[{"role": "user", "content": "ping"}],
+        )
+        return True
+    except Exception as exc:
+        log.warning("anthropic ping failed: %s", exc)
+        return False
+
+
+def _ping_gemini() -> bool:
+    from google import genai
+
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        return False
+    try:
+        client = genai.Client(api_key=key)
+        model = os.environ.get("XELSIUS_GEMINI_MODEL", "gemini-2.0-flash")
+        client.models.generate_content(model=model, contents="ping")
+        return True
+    except Exception as exc:
+        log.warning("gemini ping failed: %s", exc)
+        return False
+
+
+def _ping_groq() -> bool:
+    from groq import Groq
+
+    key = os.environ.get("GROQ_API_KEY")
+    if not key:
+        return False
+    try:
+        client = Groq(api_key=key)
+        model = os.environ.get("XELSIUS_GROQ_MODEL", "llama-3.3-70b-versatile")
+        client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": "ping"}],
+            max_tokens=1,
+        )
+        return True
+    except Exception as exc:
+        log.warning("groq ping failed: %s", exc)
+        return False
+
+
+def ping_all_providers() -> dict[str, bool]:
+    """Ping every provider that has an API key configured. Updates global health state."""
+    global _provider_health
+
+    pingers = {
+        "gemini": _ping_gemini,
+        "groq": _ping_groq,
+        "anthropic": _ping_anthropic,
+    }
+
+    results: dict[str, bool] = {}
+    for name, ping_fn in pingers.items():
+        results[name] = ping_fn()
+        status = "ok" if results[name] else "unavailable"
+        log.info("provider %s: %s", name, status)
+
+    _provider_health = results
+    return results
 
 
 def resolve_via_anthropic(

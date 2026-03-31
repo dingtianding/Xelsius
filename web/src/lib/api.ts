@@ -81,3 +81,22 @@ export async function getAuditLog(): Promise<AuditEntry[]> {
   if (!res.ok) throw new Error("Failed to fetch audit log");
   return res.json();
 }
+
+export interface ProviderInfo {
+  id: string;
+  name: string;
+  free: boolean;
+  configured: boolean;
+  healthy: boolean;
+}
+
+export interface ProvidersResponse {
+  default: string;
+  available: ProviderInfo[];
+}
+
+export async function getProviders(): Promise<ProvidersResponse> {
+  const res = await fetch(`${API_BASE}/providers`);
+  if (!res.ok) throw new Error("Failed to fetch providers");
+  return res.json();
+}
