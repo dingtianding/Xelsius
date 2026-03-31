@@ -10,7 +10,7 @@ from starlette.responses import JSONResponse
 
 from app import ratelimit, sessions
 from app.agent.context import build_context
-from app.agent.providers import get_health, get_provider, ping_all_providers
+from app.agent.providers import ASK_PROVIDER_FNS, get_health, get_provider, ping_all_providers
 from app.agent.service import resolve_tool
 from app.agent.stream import run_agent_streaming
 from app.ingest import data as ingest_data
@@ -18,6 +18,8 @@ from app.ingest import ocr as ingest_ocr
 from app.agent.suggestions import generate_suggestions
 from app.models import (
     AuditEntry,
+    AskRequest,
+    AskResponse,
     ApplyRequest,
     ApplyResponse,
     CellChange,
@@ -153,6 +155,77 @@ def agent_run(
     response = JSONResponse(content=resp.model_dump())
     response.headers["x-session-id"] = session_id
     return response
+
+
+_ASK_SYSTEM = (
+    "You are Xelsius, an AI accounting assistant. "
+    "Answer the user's question about their financial data. "
+    "Be concise and specific. Reference actual numbers from the data context."
+)
+
+_PLAN_SYSTEM = (
+    "You are Xelsius, an AI accounting assistant. "
+    "The user wants a step-by-step plan for their accounting/audit task. "
+    "Outline 3-6 concrete steps using the available tools: "
+    "categorize_transactions, create_summary_sheet, highlight_anomalies, "
+    "build_trial_balance, compute_materiality, build_lead_sheet, "
+    "propose_adjusting_entry, add_tickmark, generate_tickmark_legend, reset_transactions. "
+    "Be specific about what each step does and why."
+)
+
+
+@app.post("/agent/ask", response_model=AskResponse)
+def agent_ask(
+    req: AskRequest,
+    request: Request,
+    x_session_id: str | None = Header(default=None),
+    x_api_key: str | None = Header(default=None),
+) -> AskResponse:
+    """Text-only LLM call for Ask and Plan modes (no tool execution)."""
+    import os
+
+    session_id, session = _get_session(x_session_id)
+    user_key = x_api_key or req.api_key
+
+    if not user_key:
+        ip = request.client.host if request.client else "unknown"
+        allowed, remaining = ratelimit.check(ip)
+        if not allowed:
+            raise HTTPException(
+                status_code=429,
+                detail="Free tier limit reached. Provide your own API key to continue.",
+            )
+
+    workpaper = session.adapter.get_workpaper()
+    context = build_context(workpaper, session.audit_log)
+    system = (_PLAN_SYSTEM if req.mode == "plan" else _ASK_SYSTEM) + "\n\n" + context
+
+    chosen = req.provider or get_provider()
+    key_env = {"gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
+    health = get_health()
+    fallback_order = [chosen] + [p for p in ["groq", "gemini", "anthropic"] if p != chosen]
+    available = [p for p in fallback_order if os.environ.get(key_env.get(p, "")) and health.get(p, True)]
+
+    if user_key:
+        available = ["anthropic"]
+
+    if not available:
+        raise HTTPException(status_code=502, detail="No LLM provider available.")
+
+    errors: list[str] = []
+    for p in available:
+        try:
+            ask_fn = ASK_PROVIDER_FNS[p]
+            message = ask_fn(req.prompt, system, api_key=user_key if p == "anthropic" else None)
+            resp = AskResponse(message=message, mode=req.mode)
+            response = JSONResponse(content=resp.model_dump())
+            response.headers["x-session-id"] = session_id
+            return response
+        except Exception as exc:
+            errors.append(f"{p}: {exc}")
+            continue
+
+    raise HTTPException(status_code=502, detail=f"All LLM providers failed: {'; '.join(errors)}")
 
 
 # --- WebSocket: streaming agent ---

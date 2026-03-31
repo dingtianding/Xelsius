@@ -238,6 +238,18 @@ class RunResponse(BaseModel):
     remaining: int | None = None
 
 
+class AskRequest(BaseModel):
+    prompt: str
+    mode: str = "ask"  # "ask" or "plan"
+    api_key: str | None = None
+    provider: str | None = None
+
+
+class AskResponse(BaseModel):
+    message: str
+    mode: str
+
+
 # --- Audit log ---
 
 

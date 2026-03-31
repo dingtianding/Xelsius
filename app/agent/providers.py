@@ -232,3 +232,60 @@ def resolve_via_groq(
         return ToolCall(tool=ToolName(tc.function.name), args=args)
 
     raise ValueError(f"Groq did not return a tool call for prompt: {prompt!r}")
+
+
+# --- Text-only completions (ask / plan modes) ---
+
+
+def _ask_anthropic(prompt: str, system: str, api_key: str | None = None) -> str:
+    import anthropic
+
+    key = api_key or os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        raise RuntimeError("ANTHROPIC_API_KEY not set")
+    client = anthropic.Anthropic(api_key=key)
+    response = client.messages.create(
+        model=os.environ.get("XELSIUS_MODEL", "claude-haiku-4-5"),
+        max_tokens=1024,
+        system=system,
+        messages=[{"role": "user", "content": prompt}],
+    )
+    return response.content[0].text
+
+
+def _ask_gemini(prompt: str, system: str, api_key: str | None = None) -> str:
+    from google import genai
+
+    key = api_key or os.environ.get("GEMINI_API_KEY", "")
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY not set")
+    client = genai.Client(api_key=key)
+    model = os.environ.get("XELSIUS_GEMINI_MODEL", "gemini-2.0-flash")
+    response = client.models.generate_content(model=model, contents=f"{system}\n\nUser: {prompt}")
+    return response.text or ""
+
+
+def _ask_groq(prompt: str, system: str, api_key: str | None = None) -> str:
+    from groq import Groq
+
+    key = api_key or os.environ.get("GROQ_API_KEY", "")
+    if not key:
+        raise RuntimeError("GROQ_API_KEY not set")
+    client = Groq(api_key=key)
+    model = os.environ.get("XELSIUS_GROQ_MODEL", "llama-3.3-70b-versatile")
+    response = client.chat.completions.create(
+        model=model,
+        messages=[
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ],
+        max_tokens=1024,
+    )
+    return response.choices[0].message.content or ""
+
+
+ASK_PROVIDER_FNS = {
+    "gemini": _ask_gemini,
+    "groq": _ask_groq,
+    "anthropic": _ask_anthropic,
+}

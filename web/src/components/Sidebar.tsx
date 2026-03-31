@@ -14,7 +14,7 @@ interface ChatMessage {
 }
 
 interface SidebarProps {
-  onPrompt: (prompt: string) => void;
+  onPrompt: (prompt: string, mode: string) => void;
   isLoading: boolean;
   error: string;
   pendingDiff: Diff | null;
@@ -27,9 +27,17 @@ interface SidebarProps {
   isUploading: boolean;
   transactions: Transaction[];
   onClearError: () => void;
+  textResponse: string;
 }
 
-type Mode = "agent" | "chat";
+type Mode = "agent" | "ask" | "plan" | "debug";
+
+const MODES: { id: Mode; label: string; disabled: boolean; title: string }[] = [
+  { id: "agent", label: "Agent", disabled: false, title: "Execute tools on your data" },
+  { id: "ask", label: "Ask", disabled: false, title: "Ask questions about your data" },
+  { id: "plan", label: "Plan", disabled: false, title: "Get a step-by-step audit plan" },
+  { id: "debug", label: "Debug", disabled: true, title: "Coming soon" },
+];
 
 const VALID_EXTENSIONS = [".csv", ".xlsx", ".xls"];
 
@@ -50,10 +58,12 @@ export default function Sidebar({
   isUploading,
   transactions,
   onClearError,
+  textResponse,
 }: SidebarProps) {
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<Mode>("agent");
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [selectedProvider, setSelectedProvider] = useState("auto");
   const [isDragOver, setIsDragOver] = useState(false);
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
   const [askBeforeEdits, setAskBeforeEdits] = useState(true);
@@ -135,6 +145,22 @@ export default function Sidebar({
       .catch(() => {});
   }, []);
 
+  // Handle text responses from ask/plan modes
+  useEffect(() => {
+    if (
+      textResponse &&
+      messages.length > 0 &&
+      messages[messages.length - 1]?.role === "assistant" &&
+      messages[messages.length - 1]?.content !== textResponse
+    ) {
+      setMessages((prev) => {
+        const next = [...prev];
+        next[next.length - 1] = { role: "assistant", content: textResponse };
+        return next;
+      });
+    }
+  }, [textResponse]);
+
   const changeCount =
     pendingDiff?.type === "update_cells"
       ? pendingChanges.length
@@ -172,9 +198,12 @@ export default function Sidebar({
 
     setMessages((prev) => [...prev, { role: "user", content: trimmed }]);
     setInput("");
-    onPrompt(trimmed);
+    onPrompt(trimmed, mode);
+
+    const loadingText =
+      mode === "ask" ? "Thinking..." : mode === "plan" ? "Planning..." : "Running analysis...";
     setTimeout(() => {
-      setMessages((prev) => [...prev, { role: "assistant", content: "Running analysis..." }]);
+      setMessages((prev) => [...prev, { role: "assistant", content: loadingText }]);
     }, 100);
   }
 
@@ -213,6 +242,23 @@ export default function Sidebar({
     });
   }
 
+  // Build dropdown options: Auto + healthy providers
+  const dropdownOptions = [
+    { value: "auto", label: "Auto", disabled: false },
+    ...providers.map((p) => ({
+      value: p.id,
+      label: `${p.name}${p.free ? " (free)" : ""}`,
+      disabled: !p.healthy,
+    })),
+  ];
+
+  const placeholders: Record<Mode, string> = {
+    agent: "What can I do for you?",
+    ask: "Ask a question about your data...",
+    plan: "Describe what you want to accomplish...",
+    debug: "",
+  };
+
   return (
     <div className="flex flex-col h-full bg-[#0a1f1a]">
       {/* Tab bar */}
@@ -244,29 +290,61 @@ export default function Sidebar({
         </div>
       </div>
 
-      {/* Provider health row */}
-      <div className="flex items-center gap-3 px-4 py-2 border-b border-emerald-900/50">
-        {providers.length === 0 ? (
-          <span className="text-[11px] text-zinc-500">Loading providers...</span>
-        ) : (
-          providers.map((p) => (
-            <div key={p.id} className="flex items-center gap-1.5" title={
-              !p.configured ? `${p.name}: no API key` : p.healthy ? `${p.name}: connected` : `${p.name}: unreachable`
-            }>
-              <span className={`w-1.5 h-1.5 rounded-full ${
-                p.healthy ? "bg-emerald-400" : p.configured ? "bg-red-400" : "bg-zinc-600"
-              }`} />
-              <span className={`text-[11px] ${
-                p.healthy ? "text-zinc-300" : "text-zinc-600 line-through"
-              }`}>
-                {p.name.split(" ")[0]}
-              </span>
-              {p.free && p.healthy && (
-                <span className="text-[9px] text-emerald-600 font-medium">FREE</span>
-              )}
-            </div>
-          ))
-        )}
+      {/* Model selector + mode pills */}
+      <div className="px-4 py-2.5 border-b border-emerald-900/50 space-y-2">
+        {/* Model dropdown */}
+        <div className="flex items-center gap-2">
+          <select
+            value={selectedProvider}
+            onChange={(e) => setSelectedProvider(e.target.value)}
+            className="bg-emerald-900/40 border border-emerald-700/40 text-white text-xs font-medium rounded-full px-3 py-1 focus:outline-none cursor-pointer"
+          >
+            {dropdownOptions.map((opt) => (
+              <option
+                key={opt.value}
+                value={opt.value}
+                disabled={opt.disabled}
+                className="bg-[#0a1f1a]"
+              >
+                {opt.label}{opt.disabled ? " (offline)" : ""}
+              </option>
+            ))}
+          </select>
+
+          {/* Health dots */}
+          <div className="flex items-center gap-1.5">
+            {providers.map((p) => (
+              <span
+                key={p.id}
+                title={`${p.name}: ${p.healthy ? "connected" : p.configured ? "unreachable" : "no key"}`}
+                className={`w-1.5 h-1.5 rounded-full ${
+                  p.healthy ? "bg-emerald-400" : p.configured ? "bg-red-400" : "bg-zinc-600"
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Mode pills */}
+        <div className="flex items-center gap-1">
+          {MODES.map((m) => (
+            <button
+              key={m.id}
+              onClick={() => !m.disabled && setMode(m.id)}
+              disabled={m.disabled}
+              title={m.title}
+              className={`text-[11px] font-medium rounded-full px-2.5 py-0.5 transition-colors ${
+                m.disabled
+                  ? "text-zinc-700 cursor-not-allowed"
+                  : m.id === mode
+                    ? "bg-emerald-600 text-white"
+                    : "text-zinc-400 hover:text-zinc-200 hover:bg-emerald-900/30"
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Messages area */}
@@ -276,7 +354,13 @@ export default function Sidebar({
         {/* Empty state — centered suggestions like Claude in Excel */}
         {messages.length === 0 && (
           <div className="flex-1 flex flex-col items-center justify-center px-6">
-            <p className="text-sm text-zinc-500 mb-6">Take actions in your workpaper</p>
+            <p className="text-sm text-zinc-500 mb-6">
+              {mode === "ask"
+                ? "Ask anything about your workpaper"
+                : mode === "plan"
+                  ? "Describe your audit goal"
+                  : "Take actions in your workpaper"}
+            </p>
             <div className="flex flex-col items-center gap-2.5 w-full max-w-[220px]">
               {suggestions.map((s) => (
                 <button
@@ -310,7 +394,7 @@ export default function Sidebar({
                   </div>
                 ) : (
                   <div className="border-l-2 border-emerald-700/50 pl-3">
-                    <p className="text-sm text-zinc-300">{msg.content}</p>
+                    <p className="text-sm text-zinc-300 whitespace-pre-wrap">{msg.content}</p>
 
                     {msg.diff && i === messages.length - 1 && pendingDiff && (
                       <div className="flex gap-2 mt-2">
@@ -427,28 +511,35 @@ export default function Sidebar({
                       handleSubmit(e);
                     }
                   }}
-                  placeholder="What can I do for you?"
+                  placeholder={placeholders[mode]}
                   disabled={isLoading || isUploading}
                   rows={2}
                   className="w-full px-3 pt-2.5 pb-1 bg-transparent text-sm text-white placeholder:text-zinc-500 focus:outline-none resize-none disabled:opacity-50"
                 />
                 <div className="flex items-center justify-between px-3 pb-2">
                   <div className="flex items-center gap-2">
-                    {/* Ask before edits toggle */}
-                    <button
-                      type="button"
-                      onClick={() => setAskBeforeEdits(!askBeforeEdits)}
-                      className={`flex items-center gap-1 text-[11px] rounded-full px-2 py-0.5 transition-colors ${
-                        askBeforeEdits
-                          ? "text-emerald-400 bg-emerald-900/40"
-                          : "text-zinc-500"
-                      }`}
-                    >
-                      <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                      </svg>
-                      Ask before edits
-                    </button>
+                    {/* Ask before edits toggle — only in agent mode */}
+                    {mode === "agent" && (
+                      <button
+                        type="button"
+                        onClick={() => setAskBeforeEdits(!askBeforeEdits)}
+                        className={`flex items-center gap-1 text-[11px] rounded-full px-2 py-0.5 transition-colors ${
+                          askBeforeEdits
+                            ? "text-emerald-400 bg-emerald-900/40"
+                            : "text-zinc-500"
+                        }`}
+                      >
+                        <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                        </svg>
+                        Ask before edits
+                      </button>
+                    )}
+                    {mode !== "agent" && (
+                      <span className="text-[11px] text-zinc-600">
+                        {mode === "ask" ? "Read-only" : mode === "plan" ? "No execution" : ""}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5">

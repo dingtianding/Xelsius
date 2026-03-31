@@ -100,3 +100,21 @@ export async function getProviders(): Promise<ProvidersResponse> {
   if (!res.ok) throw new Error("Failed to fetch providers");
   return res.json();
 }
+
+export interface AskResponse {
+  message: string;
+  mode: string;
+}
+
+export async function askAgent(prompt: string, mode: "ask" | "plan"): Promise<AskResponse> {
+  const res = await fetch(`${API_BASE}/agent/ask`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt, mode }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Request failed" }));
+    throw new Error(err.detail ?? "Request failed");
+  }
+  return res.json();
+}

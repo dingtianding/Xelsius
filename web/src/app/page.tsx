@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import SpreadsheetGrid from "@/components/SpreadsheetGrid";
 import Sidebar from "@/components/Sidebar";
-import { runAgent, uploadFile, proposeCellEdit, applyDiff } from "@/lib/api";
+import { runAgent, askAgent, uploadFile, proposeCellEdit, applyDiff } from "@/lib/api";
 import { SAMPLE_TRANSACTIONS } from "@/lib/sample-data";
 import type { Transaction, Diff, CellChange, AuditEntry } from "@/lib/types";
 
@@ -17,29 +17,37 @@ export default function Home() {
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState("");
 
-  async function handlePrompt(prompt: string) {
+  const [textResponse, setTextResponse] = useState("");
+
+  async function handlePrompt(prompt: string, mode: string = "agent") {
     setError("");
     setIsLoading(true);
     setPendingDiff(null);
     setPendingChanges([]);
+    setTextResponse("");
 
     try {
-      const res = await runAgent(prompt);
-      setPendingDiff(res.diff);
-      setPendingTool(res.tool);
-      if (res.diff.type === "update_cells") {
-        setPendingChanges(res.diff.changes);
+      if (mode === "ask" || mode === "plan") {
+        const res = await askAgent(prompt, mode);
+        setTextResponse(res.message);
+      } else {
+        const res = await runAgent(prompt);
+        setPendingDiff(res.diff);
+        setPendingTool(res.tool);
+        if (res.diff.type === "update_cells") {
+          setPendingChanges(res.diff.changes);
+        }
+        setAuditLog((prev) => [
+          {
+            prompt,
+            tool: res.tool,
+            args: res.args,
+            diff: res.diff,
+            timestamp: new Date().toISOString(),
+          },
+          ...prev,
+        ]);
       }
-      setAuditLog((prev) => [
-        {
-          prompt,
-          tool: res.tool,
-          args: res.args,
-          diff: res.diff,
-          timestamp: new Date().toISOString(),
-        },
-        ...prev,
-      ]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -239,6 +247,7 @@ export default function Home() {
           isUploading={isUploading}
           transactions={transactions}
           onClearError={() => setError("")}
+          textResponse={textResponse}
         />
       </div>
     </div>
