@@ -31,13 +31,6 @@ interface SidebarProps {
 
 type Mode = "agent" | "chat";
 
-const MODELS = [
-  { id: "auto", label: "Auto" },
-  { id: "claude-haiku-4-5", label: "Haiku 4.5" },
-  { id: "claude-sonnet-4-5", label: "Sonnet 4.5" },
-  { id: "claude-opus-4", label: "Opus 4" },
-];
-
 const VALID_EXTENSIONS = [".csv", ".xlsx", ".xls"];
 
 function isValidFile(file: File): boolean {
@@ -60,7 +53,6 @@ export default function Sidebar({
 }: SidebarProps) {
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<Mode>("agent");
-  const [model, setModel] = useState("auto");
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [isDragOver, setIsDragOver] = useState(false);
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
