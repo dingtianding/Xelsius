@@ -170,10 +170,10 @@ export default function Home() {
   }
 
   // --- Resizable sidebar ---
-  const [sidebarWidth, setSidebarWidth] = useState(320);
+  const [sidebarWidth, setSidebarWidth] = useState(380);
   const isDragging = useRef(false);
   const startX = useRef(0);
-  const startWidth = useRef(320);
+  const startWidth = useRef(380);
 
   function handleMouseDown(e: React.MouseEvent) {
     isDragging.current = true;
@@ -185,7 +185,7 @@ export default function Home() {
     function onMouseMove(ev: MouseEvent) {
       if (!isDragging.current) return;
       const delta = startX.current - ev.clientX;
-      const newWidth = Math.min(Math.max(startWidth.current + delta, 240), 600);
+      const newWidth = Math.min(Math.max(startWidth.current + delta, 280), 720);
       setSidebarWidth(newWidth);
     }
 
