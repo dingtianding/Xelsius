@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AuditEntry, CellChange, Diff, Transaction } from "@/lib/types";
 import { getSuggestions } from "@/lib/suggestions";
-import { getAISuggestions, type AISuggestion } from "@/lib/api";
+import { getAISuggestions, getProviders, type AISuggestion, type ProviderInfo } from "@/lib/api";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -26,6 +26,7 @@ interface SidebarProps {
   onFileUpload: (file: File) => void;
   isUploading: boolean;
   transactions: Transaction[];
+  onClearError: () => void;
 }
 
 type Mode = "agent" | "chat";
@@ -55,10 +56,12 @@ export default function Sidebar({
   onFileUpload,
   isUploading,
   transactions,
+  onClearError,
 }: SidebarProps) {
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<Mode>("agent");
   const [model, setModel] = useState("auto");
+  const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [isDragOver, setIsDragOver] = useState(false);
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
   const [askBeforeEdits, setAskBeforeEdits] = useState(true);
@@ -98,6 +101,7 @@ export default function Sidebar({
     const id = String(nextTabId.current++);
     setTabs((prev) => [...prev, { id, name: "New Chat", messages: [] }]);
     setActiveTabId(id);
+    onClearError();
   }
 
   function closeTab(id: string) {
@@ -131,6 +135,13 @@ export default function Sidebar({
   }, [transactions]);
 
   const suggestions = aiLoaded && aiSuggestions.length > 0 ? aiSuggestions : feSuggestions;
+
+  // Fetch provider health on mount
+  useEffect(() => {
+    getProviders()
+      .then((data) => setProviders(data.available))
+      .catch(() => {});
+  }, []);
 
   const changeCount =
     pendingDiff?.type === "update_cells"
@@ -218,7 +229,7 @@ export default function Sidebar({
           {tabs.map((tab) => (
             <div
               key={tab.id}
-              onClick={() => setActiveTabId(tab.id)}
+              onClick={() => { setActiveTabId(tab.id); onClearError(); }}
               className={`flex items-center gap-1 px-3 py-2 text-xs cursor-pointer shrink-0 border-r border-emerald-900/30 ${
                 tab.id === activeTabId
                   ? "text-white bg-emerald-900/20"
@@ -241,33 +252,29 @@ export default function Sidebar({
         </div>
       </div>
 
-      {/* Model selector row — Claude in Excel style */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-emerald-900/50">
-        <div className="flex items-center gap-2">
-          <select
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            className="bg-emerald-900/40 border border-emerald-700/40 text-white text-xs font-medium rounded-full px-3 py-1 focus:outline-none cursor-pointer"
-          >
-            {MODELS.map((m) => (
-              <option key={m.id} value={m.id} className="bg-[#0a1f1a]">{m.label}</option>
-            ))}
-          </select>
-          <span className="text-[10px] text-emerald-600 font-medium uppercase tracking-wider">Beta</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <button className="text-zinc-500 hover:text-zinc-300" title="History">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-          </button>
-          <button className="text-zinc-500 hover:text-zinc-300" title="Settings">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-          </button>
-        </div>
+      {/* Provider health row */}
+      <div className="flex items-center gap-3 px-4 py-2 border-b border-emerald-900/50">
+        {providers.length === 0 ? (
+          <span className="text-[11px] text-zinc-500">Loading providers...</span>
+        ) : (
+          providers.map((p) => (
+            <div key={p.id} className="flex items-center gap-1.5" title={
+              !p.configured ? `${p.name}: no API key` : p.healthy ? `${p.name}: connected` : `${p.name}: unreachable`
+            }>
+              <span className={`w-1.5 h-1.5 rounded-full ${
+                p.healthy ? "bg-emerald-400" : p.configured ? "bg-red-400" : "bg-zinc-600"
+              }`} />
+              <span className={`text-[11px] ${
+                p.healthy ? "text-zinc-300" : "text-zinc-600 line-through"
+              }`}>
+                {p.name.split(" ")[0]}
+              </span>
+              {p.free && p.healthy && (
+                <span className="text-[9px] text-emerald-600 font-medium">FREE</span>
+              )}
+            </div>
+          ))
+        )}
       </div>
 
       {/* Messages area */}

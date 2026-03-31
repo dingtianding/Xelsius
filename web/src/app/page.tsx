@@ -238,6 +238,7 @@ export default function Home() {
           onFileUpload={handleFileUpload}
           isUploading={isUploading}
           transactions={transactions}
+          onClearError={() => setError("")}
         />
       </div>
     </div>
