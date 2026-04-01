@@ -351,13 +351,12 @@ export default function Sidebar({
                 className="w-full px-3 pt-2.5 pb-1 bg-transparent text-sm text-white placeholder:text-zinc-500 focus:outline-none resize-none disabled:opacity-50"
               />
               <div className="flex items-center justify-between px-3 pb-2">
-                {/* Left: mode pills + model selector */}
-                <div className="flex items-center gap-1.5">
-                  {/* Mode dropdown */}
+                {/* Left: mode + model selectors */}
+                <div className="flex items-center gap-1">
                   <select
                     value={mode}
                     onChange={(e) => setMode(e.target.value as Mode)}
-                    className="bg-emerald-900/40 border border-emerald-800/40 text-zinc-300 text-[11px] font-medium rounded-full px-2 py-1 focus:outline-none cursor-pointer hover:text-white"
+                    className="bg-emerald-900/40 border border-emerald-800/40 text-zinc-400 text-[10px] rounded px-1.5 py-0.5 focus:outline-none cursor-pointer hover:text-zinc-200 appearance-none"
                   >
                     {MODES.map((m) => (
                       <option key={m.id} value={m.id} disabled={m.disabled} className="bg-[#0a1f1a]">
@@ -365,12 +364,10 @@ export default function Sidebar({
                       </option>
                     ))}
                   </select>
-
-                  {/* Model selector */}
                   <select
                     value={selectedProvider}
                     onChange={(e) => setSelectedProvider(e.target.value)}
-                    className="bg-transparent border-none text-zinc-500 text-[11px] font-medium rounded px-1 py-0.5 focus:outline-none cursor-pointer hover:text-zinc-300"
+                    className="bg-transparent border-none text-zinc-500 text-[10px] rounded px-0.5 py-0.5 focus:outline-none cursor-pointer hover:text-zinc-300 appearance-none"
                   >
                     {dropdownOptions.map((opt) => (
                       <option key={opt.value} value={opt.value} disabled={opt.disabled} className="bg-[#0a1f1a]">
