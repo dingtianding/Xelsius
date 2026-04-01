@@ -317,3 +317,79 @@ def test_websocket_agent():
         # Should get at least a session message or error (no API key)
         msg = ws.receive_json()
         assert "type" in msg
+
+
+def test_websocket_empty_prompt_returns_error():
+    with client.websocket_connect("/agent/ws") as ws:
+        ws.send_json({"prompt": "", "session_id": None})
+        msg = ws.receive_json()
+        assert msg["type"] == "error"
+        assert "Empty" in msg["message"]
+
+
+def test_websocket_creates_session():
+    """First message should receive a session event with session_id."""
+    with client.websocket_connect("/agent/ws") as ws:
+        ws.send_json({"prompt": "test"})
+        msg = ws.receive_json()
+        assert msg["type"] == "session"
+        assert "session_id" in msg
+
+
+@patch("app.main.run_agent_streaming")
+def test_websocket_streams_steps_and_result(mock_stream):
+    """Verify step events and final result are sent over the WebSocket."""
+    diff = UpdateCellsDiff(
+        type="update_cells",
+        changes=[{"row": 0, "column": "category", "before": "", "after": "Rent"}],
+    )
+    tc = ToolCall(tool=ToolName.CATEGORIZE_TRANSACTIONS, args={})
+
+    def fake_stream(prompt, workpaper, audit_log, on_step, **kwargs):
+        on_step("thinking", {"message": "Analyzing..."})
+        on_step("tool_selected", {"message": "Selected: categorize_transactions", "tool": "categorize_transactions", "args": {}})
+        on_step("done", {"tool": "categorize_transactions", "args": {}})
+        return tc, diff
+
+    mock_stream.side_effect = fake_stream
+
+    with client.websocket_connect("/agent/ws") as ws:
+        ws.send_json({"prompt": "categorize"})
+
+        # Collect all messages
+        messages = []
+        while True:
+            msg = ws.receive_json()
+            messages.append(msg)
+            if msg["type"] in ("result", "error"):
+                break
+
+        types = [m["type"] for m in messages]
+        # Should have session, steps, and result
+        assert "session" in types
+        assert "thinking" in types
+        assert "tool_selected" in types
+        assert "result" in types
+
+        result = next(m for m in messages if m["type"] == "result")
+        assert result["tool"] == "categorize_transactions"
+        assert result["diff"]["type"] == "update_cells"
+
+
+@patch("app.main.run_agent_streaming")
+def test_websocket_error_during_agent(mock_stream):
+    """If agent raises, WebSocket should send an error event."""
+    mock_stream.side_effect = RuntimeError("LLM exploded")
+
+    with client.websocket_connect("/agent/ws") as ws:
+        ws.send_json({"prompt": "test"})
+
+        messages = []
+        while True:
+            msg = ws.receive_json()
+            messages.append(msg)
+            if msg["type"] in ("result", "error"):
+                break
+
+        error_msg = next(m for m in messages if m["type"] == "error")
+        assert "LLM exploded" in error_msg["message"]
