@@ -2,6 +2,8 @@
 
 import { useCallback, useRef, useState } from "react";
 import SpreadsheetGrid from "@/components/SpreadsheetGrid";
+import SheetTable from "@/components/SheetTable";
+import WorkpaperTabs from "@/components/WorkpaperTabs";
 import Sidebar from "@/components/Sidebar";
 import { streamAgent, askAgent, uploadFile, proposeCellEdit, applyDiff } from "@/lib/api";
 import { SAMPLE_TRANSACTIONS } from "@/lib/sample-data";
@@ -16,6 +18,8 @@ export default function Home() {
   const [isLoading, setIsLoading] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState("");
+  const [sheets, setSheets] = useState<Record<string, Record<string, string | number | boolean | null>[]>>({});
+  const [activeSheet, setActiveSheet] = useState("Transactions");
 
   const [textResponse, setTextResponse] = useState("");
   const [streamSteps, setStreamSteps] = useState<StreamStep[]>([]);
@@ -136,6 +140,11 @@ export default function Home() {
       }
     }
 
+    if (pendingDiff.type === "create_sheet") {
+      setSheets((prev) => ({ ...prev, [pendingDiff.name]: pendingDiff.data }));
+      setActiveSheet(pendingDiff.name);
+    }
+
     setPendingDiff(null);
     setPendingTool("");
     setPendingChanges([]);
@@ -215,15 +224,26 @@ export default function Home() {
 
   return (
     <div className="flex h-screen">
-      {/* Spreadsheet Area — full height, no top bar */}
+      {/* Spreadsheet Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        <SpreadsheetGrid
-          transactions={transactions}
-          pendingChanges={pendingChanges}
-          onAcceptChange={handleAcceptChange}
-          onRejectChange={handleRejectChange}
-          onCellEdit={handleCellEdit}
-        />
+        {Object.keys(sheets).length > 0 && (
+          <WorkpaperTabs
+            sheetNames={Object.keys(sheets)}
+            activeSheet={activeSheet}
+            onSelect={setActiveSheet}
+          />
+        )}
+        {activeSheet === "Transactions" ? (
+          <SpreadsheetGrid
+            transactions={transactions}
+            pendingChanges={pendingChanges}
+            onAcceptChange={handleAcceptChange}
+            onRejectChange={handleRejectChange}
+            onCellEdit={handleCellEdit}
+          />
+        ) : (
+          <SheetTable data={sheets[activeSheet] ?? []} />
+        )}
       </div>
 
       {/* Resize Handle */}
