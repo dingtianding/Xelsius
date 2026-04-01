@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import SpreadsheetGrid from "@/components/SpreadsheetGrid";
 import Sidebar from "@/components/Sidebar";
 import { runAgent, askAgent, uploadFile, proposeCellEdit, applyDiff } from "@/lib/api";
@@ -126,40 +126,23 @@ export default function Home() {
     setPendingChanges([]);
   }
 
-  // Cell edit → send to backend → get diff → add to pending changes
+  // Cell edit → apply directly (human edits skip the accept/reject flow)
   const handleCellEdit = useCallback(
     async (rowIndex: number, column: string, value: string | number) => {
       try {
         const res = await proposeCellEdit(rowIndex, column, value);
-        const newChanges = res.diff.changes;
-
-        setPendingChanges((prev) => {
-          // Replace any existing change for the same cell, add new ones
-          const filtered = prev.filter(
-            (c) => !newChanges.some((nc) => nc.row === c.row && nc.column === c.column)
-          );
-          return [...filtered, ...newChanges];
+        const applied = await applyDiff(res.diff);
+        setTransactions(applied.transactions);
+      } catch {
+        // Fallback: apply locally
+        setTransactions((prev) => {
+          const next = prev.map((t) => ({ ...t }));
+          (next[rowIndex] as Record<string, string | number>)[column] = value;
+          return next;
         });
-        setPendingDiff((prev) => {
-          if (prev?.type === "update_cells") {
-            return {
-              type: "update_cells",
-              changes: [
-                ...prev.changes.filter(
-                  (c) => !newChanges.some((nc) => nc.row === c.row && nc.column === c.column)
-                ),
-                ...newChanges,
-              ],
-            };
-          }
-          return { type: "update_cells", changes: newChanges };
-        });
-        if (!pendingTool) setPendingTool("manual_edit");
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Edit failed");
       }
     },
-    [pendingTool],
+    [],
   );
 
   async function handleFileUpload(file: File) {
