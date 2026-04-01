@@ -1,6 +1,7 @@
-import type { AuditEntry, RunResponse, UploadResponse } from "./types";
+import type { AuditEntry, RunResponse, StreamStep, StreamResult, UploadResponse } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8888";
+const WS_BASE = API_BASE.replace(/^http/, "ws");
 
 export async function runAgent(prompt: string): Promise<RunResponse> {
   const res = await fetch(`${API_BASE}/agent/run`, {
@@ -104,6 +105,35 @@ export async function getProviders(): Promise<ProvidersResponse> {
 export interface AskResponse {
   message: string;
   mode: string;
+}
+
+export function streamAgent(
+  prompt: string,
+  onStep: (step: StreamStep) => void,
+  onResult: (result: StreamResult) => void,
+  onError: (message: string) => void,
+): () => void {
+  const ws = new WebSocket(`${WS_BASE}/agent/ws`);
+
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ prompt }));
+  };
+
+  ws.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    if (data.type === "result") {
+      onResult(data as StreamResult);
+    } else if (data.type === "error") {
+      onError(data.message);
+    } else if (data.type !== "session") {
+      onStep(data as StreamStep);
+    }
+  };
+
+  ws.onerror = () => onError("WebSocket connection failed");
+  ws.onclose = () => {};
+
+  return () => ws.close();
 }
 
 export async function askAgent(prompt: string, mode: "ask" | "plan"): Promise<AskResponse> {

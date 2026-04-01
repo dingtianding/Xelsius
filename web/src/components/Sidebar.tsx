@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { AuditEntry, CellChange, Diff, Transaction } from "@/lib/types";
+import type { AuditEntry, CellChange, Diff, StreamStep, Transaction } from "@/lib/types";
 import { getSuggestions } from "@/lib/suggestions";
 import { getAISuggestions, getProviders, type AISuggestion, type ProviderInfo } from "@/lib/api";
 
@@ -28,6 +28,7 @@ interface SidebarProps {
   transactions: Transaction[];
   onClearError: () => void;
   textResponse: string;
+  streamSteps: StreamStep[];
 }
 
 type Mode = "agent" | "ask" | "plan" | "debug";
@@ -59,6 +60,7 @@ export default function Sidebar({
   transactions,
   onClearError,
   textResponse,
+  streamSteps,
 }: SidebarProps) {
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<Mode>("agent");
@@ -568,11 +570,33 @@ export default function Sidebar({
 
               {(isLoading || isUploading) && (
                 <div className="py-2 border-l-2 border-emerald-700/50 pl-3">
-                  <div className="flex gap-1">
-                    <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-bounce" style={{ animationDelay: "0ms" }} />
-                    <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-bounce" style={{ animationDelay: "150ms" }} />
-                    <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-bounce" style={{ animationDelay: "300ms" }} />
-                  </div>
+                  {streamSteps.length > 0 ? (
+                    <div className="flex flex-col gap-1">
+                      {streamSteps.map((step, idx) => {
+                        const isLast = idx === streamSteps.length - 1;
+                        return (
+                          <div key={idx} className="flex items-center gap-1.5 text-[11px]">
+                            {isLast ? (
+                              <span className="w-3 h-3 border border-emerald-500 border-t-transparent rounded-full animate-spin shrink-0" />
+                            ) : (
+                              <svg className="w-3 h-3 text-emerald-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                              </svg>
+                            )}
+                            <span className={isLast ? "text-zinc-300" : "text-zinc-500"}>
+                              {step.message ?? step.type}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="flex gap-1">
+                      <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-bounce" style={{ animationDelay: "0ms" }} />
+                      <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-bounce" style={{ animationDelay: "150ms" }} />
+                      <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-bounce" style={{ animationDelay: "300ms" }} />
+                    </div>
+                  )}
                 </div>
               )}
 

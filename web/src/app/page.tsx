@@ -3,9 +3,9 @@
 import { useCallback, useRef, useState } from "react";
 import SpreadsheetGrid from "@/components/SpreadsheetGrid";
 import Sidebar from "@/components/Sidebar";
-import { runAgent, askAgent, uploadFile, proposeCellEdit, applyDiff } from "@/lib/api";
+import { streamAgent, askAgent, uploadFile, proposeCellEdit, applyDiff } from "@/lib/api";
 import { SAMPLE_TRANSACTIONS } from "@/lib/sample-data";
-import type { Transaction, Diff, CellChange, AuditEntry } from "@/lib/types";
+import type { Transaction, Diff, CellChange, AuditEntry, StreamStep } from "@/lib/types";
 
 export default function Home() {
   const [transactions, setTransactions] = useState<Transaction[]>(SAMPLE_TRANSACTIONS);
@@ -18,6 +18,8 @@ export default function Home() {
   const [error, setError] = useState("");
 
   const [textResponse, setTextResponse] = useState("");
+  const [streamSteps, setStreamSteps] = useState<StreamStep[]>([]);
+  const wsCleanupRef = useRef<(() => void) | null>(null);
 
   async function handlePrompt(prompt: string, mode: string = "agent") {
     setError("");
@@ -25,32 +27,51 @@ export default function Home() {
     setPendingDiff(null);
     setPendingChanges([]);
     setTextResponse("");
+    setStreamSteps([]);
+
+    // Clean up any previous WebSocket
+    wsCleanupRef.current?.();
+    wsCleanupRef.current = null;
 
     try {
       if (mode === "ask" || mode === "plan") {
         const res = await askAgent(prompt, mode);
         setTextResponse(res.message);
+        setIsLoading(false);
       } else {
-        const res = await runAgent(prompt);
-        setPendingDiff(res.diff);
-        setPendingTool(res.tool);
-        if (res.diff.type === "update_cells") {
-          setPendingChanges(res.diff.changes);
-        }
-        setAuditLog((prev) => [
-          {
-            prompt,
-            tool: res.tool,
-            args: res.args,
-            diff: res.diff,
-            timestamp: new Date().toISOString(),
+        // Stream agent decisions via WebSocket
+        const cleanup = streamAgent(
+          prompt,
+          (step) => {
+            setStreamSteps((prev) => [...prev, step]);
           },
-          ...prev,
-        ]);
+          (result) => {
+            setPendingDiff(result.diff);
+            setPendingTool(result.tool);
+            if (result.diff.type === "update_cells") {
+              setPendingChanges(result.diff.changes);
+            }
+            setAuditLog((prev) => [
+              {
+                prompt,
+                tool: result.tool,
+                args: result.args,
+                diff: result.diff,
+                timestamp: new Date().toISOString(),
+              },
+              ...prev,
+            ]);
+            setIsLoading(false);
+          },
+          (message) => {
+            setError(message);
+            setIsLoading(false);
+          },
+        );
+        wsCleanupRef.current = cleanup;
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
-    } finally {
       setIsLoading(false);
     }
   }
@@ -231,6 +252,7 @@ export default function Home() {
           transactions={transactions}
           onClearError={() => setError("")}
           textResponse={textResponse}
+          streamSteps={streamSteps}
         />
       </div>
     </div>

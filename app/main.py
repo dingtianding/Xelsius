@@ -1,3 +1,4 @@
+import asyncio
 import json
 from contextlib import asynccontextmanager
 
@@ -255,29 +256,42 @@ async def agent_ws(websocket: WebSocket):
 
             workpaper = session.adapter.get_workpaper()
 
-            async def on_step_async(event_type: str, step_data: dict):
-                """Cannot be async in the sync callback, so we use a list to collect."""
-                pass
-
-            # Collect steps, then send — run_agent_streaming is sync
-            steps: list[tuple[str, dict]] = []
+            # Use a queue so the sync callback can push events
+            # that the async loop sends to the client immediately
+            queue: asyncio.Queue[dict | None] = asyncio.Queue()
+            loop = asyncio.get_event_loop()
 
             def on_step(event_type: str, step_data: dict):
-                steps.append((event_type, step_data))
-
-            try:
-                tool_call, diff = run_agent_streaming(
-                    prompt=prompt,
-                    workpaper=workpaper,
-                    audit_log=session.audit_log,
-                    on_step=on_step,
-                    user_api_key=user_api_key,
-                    provider=provider,
+                loop.call_soon_threadsafe(
+                    queue.put_nowait, {"type": event_type, **step_data}
                 )
 
-                # Send all steps
-                for event_type, step_data in steps:
-                    await websocket.send_json({"type": event_type, **step_data})
+            try:
+                # Run sync agent in a thread so steps stream in real time
+                agent_task = asyncio.ensure_future(
+                    asyncio.to_thread(
+                        run_agent_streaming,
+                        prompt=prompt,
+                        workpaper=workpaper,
+                        audit_log=session.audit_log,
+                        on_step=on_step,
+                        user_api_key=user_api_key,
+                        provider=provider,
+                    )
+                )
+
+                # Stream steps as they arrive
+                while True:
+                    # Check if agent finished
+                    if agent_task.done() and queue.empty():
+                        break
+                    try:
+                        msg = await asyncio.wait_for(queue.get(), timeout=0.1)
+                        await websocket.send_json(msg)
+                    except asyncio.TimeoutError:
+                        continue
+
+                tool_call, diff = agent_task.result()
 
                 # Record in session
                 session.record(
