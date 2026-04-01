@@ -67,6 +67,8 @@ export default function Sidebar({
   const [isDragOver, setIsDragOver] = useState(false);
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
   const [askBeforeEdits, setAskBeforeEdits] = useState(true);
+  const [isListening, setIsListening] = useState(false);
+  const recognitionRef = useRef<SpeechRecognition | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -175,6 +177,36 @@ export default function Sidebar({
   function handleFileDrop(file: File) {
     if (!isValidFile(file)) return;
     setAttachedFile(file);
+  }
+
+  function toggleVoice() {
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) return;
+
+    const recognition = new SpeechRecognition();
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.lang = "en-US";
+
+    recognition.onresult = (event: SpeechRecognitionEvent) => {
+      let transcript = "";
+      for (let i = 0; i < event.results.length; i++) {
+        transcript += event.results[i][0].transcript;
+      }
+      setInput(transcript);
+    };
+    recognition.onend = () => setIsListening(false);
+    recognition.onerror = () => setIsListening(false);
+
+    recognitionRef.current = recognition;
+    recognition.start();
+    setIsListening(true);
   }
 
   function handleSubmit(e: React.FormEvent) {
@@ -319,47 +351,75 @@ export default function Sidebar({
                 className="w-full px-3 pt-2.5 pb-1 bg-transparent text-sm text-white placeholder:text-zinc-500 focus:outline-none resize-none disabled:opacity-50"
               />
               <div className="flex items-center justify-between px-3 pb-2">
+                {/* Left: mode pills + model selector */}
                 <div className="flex items-center gap-1.5">
+                  {/* Mode dropdown */}
+                  <select
+                    value={mode}
+                    onChange={(e) => setMode(e.target.value as Mode)}
+                    className="bg-emerald-900/40 border border-emerald-800/40 text-zinc-300 text-[11px] font-medium rounded-full px-2 py-1 focus:outline-none cursor-pointer hover:text-white"
+                  >
+                    {MODES.map((m) => (
+                      <option key={m.id} value={m.id} disabled={m.disabled} className="bg-[#0a1f1a]">
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  {/* Model selector */}
+                  <select
+                    value={selectedProvider}
+                    onChange={(e) => setSelectedProvider(e.target.value)}
+                    className="bg-transparent border-none text-zinc-500 text-[11px] font-medium rounded px-1 py-0.5 focus:outline-none cursor-pointer hover:text-zinc-300"
+                  >
+                    {dropdownOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value} disabled={opt.disabled} className="bg-[#0a1f1a]">
+                        {opt.label}{opt.disabled ? " (offline)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Right: attach, voice, send */}
+                <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     className="w-7 h-7 flex items-center justify-center rounded-full text-zinc-500 hover:text-zinc-300 hover:bg-emerald-900/30 transition-colors"
                     title="Attach file"
                   >
-                    +
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                    </svg>
                   </button>
-                  {mode === "agent" && (
-                    <button
-                      type="button"
-                      onClick={() => setAskBeforeEdits(!askBeforeEdits)}
-                      className={`flex items-center gap-1 text-[11px] rounded-full px-2 py-0.5 transition-colors ${
-                        askBeforeEdits
-                          ? "text-emerald-400 bg-emerald-900/40"
-                          : "text-zinc-500"
-                      }`}
-                    >
-                      <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                      </svg>
-                      Ask before edits
-                    </button>
-                  )}
-                  {mode !== "agent" && (
-                    <span className="text-[11px] text-zinc-600">
-                      {mode === "ask" ? "Read-only" : mode === "plan" ? "No execution" : ""}
-                    </span>
-                  )}
-                </div>
 
-                <button
-                  type="submit"
-                  disabled={(isLoading || isUploading) || (!input.trim() && !attachedFile)}
-                  className="w-7 h-7 flex items-center justify-center rounded-full bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-900/50 disabled:text-zinc-600 text-white transition-colors"
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 10l7-7m0 0l7 7m-7-7v18" />
-                  </svg>
-                </button>
+                  {/* Voice input */}
+                  <button
+                    type="button"
+                    onClick={toggleVoice}
+                    className={`w-7 h-7 flex items-center justify-center rounded-full transition-colors ${
+                      isListening
+                        ? "text-red-400 bg-red-400/20 hover:bg-red-400/30"
+                        : "text-zinc-500 hover:text-zinc-300 hover:bg-emerald-900/30"
+                    }`}
+                    title={isListening ? "Stop listening" : "Voice input"}
+                  >
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+                    </svg>
+                  </button>
+
+                  {/* Send */}
+                  <button
+                    type="submit"
+                    disabled={(isLoading || isUploading) || (!input.trim() && !attachedFile)}
+                    className="w-7 h-7 flex items-center justify-center rounded-full bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-900/50 disabled:text-zinc-600 text-white transition-colors"
+                  >
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 10l7-7m0 0l7 7m-7-7v18" />
+                    </svg>
+                  </button>
+                </div>
               </div>
             </>
           )}
@@ -377,57 +437,6 @@ export default function Sidebar({
           className="hidden"
         />
       </form>
-
-      {/* Mode pills + model selector */}
-      <div className="flex items-center justify-between mt-2">
-        <div className="flex items-center gap-1">
-          {MODES.map((m) => (
-            <button
-              key={m.id}
-              onClick={() => !m.disabled && setMode(m.id)}
-              disabled={m.disabled}
-              title={m.title}
-              className={`text-[11px] font-medium rounded-full px-2.5 py-0.5 transition-colors ${
-                m.disabled
-                  ? "text-zinc-700 cursor-not-allowed"
-                  : m.id === mode
-                    ? "bg-emerald-600 text-white"
-                    : "text-zinc-400 hover:text-zinc-200 hover:bg-emerald-900/30"
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <select
-            value={selectedProvider}
-            onChange={(e) => setSelectedProvider(e.target.value)}
-            className="bg-transparent border-none text-zinc-400 text-[11px] font-medium rounded px-1 py-0.5 focus:outline-none cursor-pointer hover:text-zinc-200"
-          >
-            {dropdownOptions.map((opt) => (
-              <option
-                key={opt.value}
-                value={opt.value}
-                disabled={opt.disabled}
-                className="bg-[#0a1f1a]"
-              >
-                {opt.label}{opt.disabled ? " (offline)" : ""}
-              </option>
-            ))}
-          </select>
-          {providers.map((p) => (
-            <span
-              key={p.id}
-              title={`${p.name}: ${p.healthy ? "connected" : p.configured ? "unreachable" : "no key"}`}
-              className={`w-1.5 h-1.5 rounded-full ${
-                p.healthy ? "bg-emerald-400" : p.configured ? "bg-red-400" : "bg-zinc-600"
-              }`}
-            />
-          ))}
-        </div>
-      </div>
     </div>
   );
 

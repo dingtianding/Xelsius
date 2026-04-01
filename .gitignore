@@ -28,6 +28,7 @@ Thumbs.db
 *.js.map
 *.d.ts
 !src/**/*.d.ts
+!web/src/**/*.d.ts
 
 # Coverage
 coverage/
