@@ -35,7 +35,7 @@ type Mode = "agent" | "ask" | "plan" | "debug";
 const MODES: { id: Mode; label: string; disabled: boolean; title: string }[] = [
   { id: "agent", label: "Agent", disabled: false, title: "Execute tools on your data" },
   { id: "ask", label: "Ask", disabled: false, title: "Ask questions about your data" },
-  { id: "plan", label: "Plan", disabled: false, title: "Get a step-by-step audit plan" },
+  { id: "plan", label: "Plan", disabled: false, title: "Get a step-by-step plan" },
   { id: "debug", label: "Debug", disabled: true, title: "Coming soon" },
 ];
 
@@ -469,10 +469,10 @@ export default function Sidebar({
           <div className="flex-1 flex flex-col items-center justify-center px-6">
             <p className="text-sm text-zinc-500 mb-6">
               {mode === "ask"
-                ? "Ask anything about your workpaper"
+                ? "Ask anything about your data"
                 : mode === "plan"
-                  ? "Describe your audit goal"
-                  : "Take actions in your workpaper"}
+                  ? "Describe what you want to accomplish"
+                  : "What would you like to do?"}
             </p>
             <div className="flex flex-col items-center gap-2.5 w-full max-w-[220px]">
               {suggestions.map((s) => (
