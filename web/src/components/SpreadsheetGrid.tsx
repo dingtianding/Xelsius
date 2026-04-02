@@ -79,6 +79,10 @@ export default function SpreadsheetGrid({
       presets: [
         UniverSheetsCorePreset({
           container: containerRef.current,
+          header: true,
+          toolbar: true,
+          formulaBar: true,
+          contextMenu: true,
         }),
       ],
     });
@@ -94,10 +98,10 @@ export default function SpreadsheetGrid({
         transactions: {
           id: "transactions",
           name: "Transactions",
-          rowCount: 50,
-          columnCount: 6,
+          rowCount: 1000,
+          columnCount: 26,
           defaultRowHeight: 28,
-          defaultColumnWidth: 150,
+          defaultColumnWidth: 120,
           columnData: {
             0: { w: 110 },
             1: { w: 250 },
